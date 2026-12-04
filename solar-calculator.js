@@ -96,4 +96,26 @@ module.exports = function mountSolar({ app, renderPage, guard = [], basePath = '
         const body = req.nonce ? html.replace('<script>', () => `<script nonce="${req.nonce}">`) : html;
         res.set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' }).send(body);
     });
+
+    // Proxy to PVGIS (EU JRC) so the browser does not need cross-origin access. Needs Node 18+ (global fetch).
+    app.get(basePath + '/pvgis', ...guard, async (req, res) => {
+        const lat = Number(req.query.lat), lon = Number(req.query.lon);
+        const angle = Math.min(90, Math.max(0, Number(req.query.angle) || 15));
+        res.set('Cache-Control', 'no-store');
+        if (!(lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180)) return res.status(400).json({ error: 'Invalid coordinates' });
+        if (typeof fetch !== 'function') return res.status(501).json({ error: 'This Node version has no fetch (needs Node 18+)' });
+        try {
+            const url = 'https://re.jrc.ec.europa.eu/api/v5_2/PVcalc?lat=' + lat + '&lon=' + lon + '&peakpower=1&loss=14&angle=' + angle + '&aspect=0&outputformat=json';
+            const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
+            if (!r.ok) throw new Error('PVGIS returned HTTP ' + r.status);
+            const data = await r.json();
+            const mon = data && data.outputs && data.outputs.monthly && data.outputs.monthly.fixed;
+            const daily = Array.isArray(mon) ? mon.map(x => Number(x['H(i)_d'])) : [];
+            if (daily.length !== 12 || daily.some(v => !Number.isFinite(v))) throw new Error('Unexpected PVGIS response');
+            res.json({ daily, angle });
+        } catch (e) {
+            console.error('PVGIS lookup failed:', e.message);
+            res.status(502).json({ error: e.message });
+        }
+    });
 };
