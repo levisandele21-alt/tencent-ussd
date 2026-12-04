@@ -276,6 +276,8 @@ const EXT_DEFAULTS = {
             <div id="extScn"></div>
           </div>`;
         document.querySelector(".app-footer").insertAdjacentElement("beforebegin", sec);
+        const pvc = $id("pvConnBox");
+        if (pvc) { const rb = document.createElement("div"); rb.className = "tech-note-box"; rb.id = "recBox"; rb.style.display = "none"; pvc.insertAdjacentElement("afterend", rb); }
         sec.querySelectorAll("[data-ext]").forEach((n) => {
           if (n.type === "checkbox") n.checked = !!state.ext[n.dataset.ext]; else n.value = state.ext[n.dataset.ext];
         });
@@ -305,4 +307,37 @@ const EXT_DEFAULTS = {
             syncControlsFromState(); fullRender(); showToast("Scenario loaded");
           }
         });
+      }
+
+      // Turns warnings into concrete fixes with numbers
+      function renderRecs(m) {
+        const box = $id("recBox"); if (!box) return;
+        const recs = [], hot = state.panelVmp * hotF(), maxS = m.pvOptions.maxSeries, minV = m.pvOptions.minVmp, maxV = m.pvOptions.maxV;
+        if (m.panelCount > 0) {
+          if (m.vocTooHigh) {
+            recs.push(`One panel's cold Voc (${fmtNum(state.panelVoc * coldF())} V) is above the ${maxV} V limit. Pick ${m.isHybrid ? "an inverter" : "a controller"} with a higher PV voltage rating, or a panel with a lower Voc.`);
+          } else if (m.lowStringVoltage) {
+            const need = Math.ceil(minV / hot);
+            if (need <= maxS) {
+              const strings = Math.ceil(m.minPanelCount / need), wired = need * strings;
+              const inputs = m.isHybrid ? Math.max(1, Math.min(state.hybridMppts, strings)) : 1, perIn = Math.ceil(strings / inputs);
+              const extra = wired - m.minPanelCount, extraKwh = extra * state.panelWatts * state.sunHours * state.performanceRatio / 100000;
+              let t = `<strong>Option A – more panels in series:</strong> wire <strong>${need} panels in series</strong> (hot ${fmtNum(need * hot)} V ≥ ${minV} V; cold Voc ${fmtNum(need * state.panelVoc * coldF())} V ≤ ${maxV} V)${strings > 1 ? ` in ${strings} parallel strings` : ""}. That is <strong>${wired} panels (${fmtNum(wired * state.panelWatts)} W)</strong> against ${m.minPanelCount} needed${extra > 0 ? `: ${extra} extra, about ${fmtNum(extraKwh, 1)} kWh/day more, which also helps on cloudy days and may allow a smaller battery` : ""}.`;
+              if (m.isHybrid && perIn * state.panelIsc > state.hybridMppIn) t += ` <strong style="color:#e11d48;">Check:</strong> ${perIn} string(s) per input is ${fmtNum(perIn * state.panelIsc, 1)} A, above the ${fmtNum(state.hybridMppIn, 1)} A input limit: use more MPPT inputs.`;
+              if (m.isHybrid && state.hybridMaxPvW > 0 && wired * state.panelWatts > state.hybridMaxPvW) t += ` <strong style="color:#e11d48;">Check:</strong> ${fmtNum(wired * state.panelWatts)} W is above the inverter's ${fmtNum(state.hybridMaxPvW)} W PV limit.`;
+              recs.push(t);
+            } else {
+              recs.push(`<strong>No series length fits this inverter:</strong> you need at least ${need} panels in series for ${minV} V, but ${maxV} V allows only ${maxS}. Choose an inverter with a higher PV voltage limit or a lower MPPT minimum, or panels with a higher Vmp.`);
+            }
+            const hs = m.stringVmp * hotF();
+            recs.push(`<strong>${m.isHybrid ? "Option B – different inverter" : "Option B – lower battery voltage or other controller"}:</strong> ${m.isHybrid ? `keep the current ${m.panelsPerString}-panel string and choose an inverter whose MPPT minimum is below about <strong>${fmtNum(Math.floor(hs * 0.95))} V</strong>.` : `use a lower battery voltage (the controller needs about battery volts + 15 V), or a controller that accepts this string voltage.`}`);
+          }
+          m.hybridChecks.filter((c) => !c.ok).forEach((c) => {
+            if (c.label.startsWith("Array power")) recs.push(`Array is ${fmtNum(m.installedArrayWp)} W against a ${fmtNum(state.hybridMaxPvW)} W limit: keep to ${Math.floor(state.hybridMaxPvW / state.panelWatts)} panels of ${fmtNum(state.panelWatts)} W, or choose a larger inverter.`);
+            else if (c.label.startsWith("Current per MPPT")) { const per = Math.floor(state.hybridMppIn / state.panelIsc); recs.push(per < 1 ? `One panel's Isc (${state.panelIsc} A) exceeds the ${fmtNum(state.hybridMppIn, 1)} A input limit: choose another inverter or panel.` : `Put at most <strong>${per}</strong> string(s) on each MPPT input (${fmtNum(state.hybridMppIn, 1)} A limit), use more inputs, or lengthen the strings and use fewer.`); }
+            else if (c.label.startsWith("Battery discharge")) recs.push(state.systemVoltage < 48 ? `Battery current is ${fmtNum(m.invDcAmps)} A: move to a <strong>48 V</strong> bank to cut it to about ${fmtNum(m.invDcAmps * state.systemVoltage / 48)} A.` : `Battery current is ${fmtNum(m.invDcAmps)} A against ${fmtNum(state.hybridBattA)} A: choose an inverter with a higher battery current rating, or reduce the backed-up load (Essential only).`);
+          });
+        }
+        box.style.display = recs.length ? "block" : "none";
+        box.innerHTML = recs.length ? `<strong>Recommended fixes:</strong><ol style="margin:6px 0 0;padding-left:20px;line-height:1.55;">${recs.map((r) => `<li>${r}</li>`).join("")}</ol>` : "";
       }
