@@ -52,7 +52,7 @@ rep('const gridIb = Math.max(invIb, totalRunningW / (acDivisor * AC_PF));',
 rx(r'return \{\s*isHybrid, hybridChecks,', 'return {\n          hp, nightFraction, nightWh, chargeW,\n          isHybrid, hybridChecks,')
 
 # wiring: render hooks, ext UI, init
-rx(r'renderCables\(m\);\s*renderBreakdownChart\(m\);', 'renderCables(m);\n        renderBreakdownChart(m);\n        renderHourly(m);\n        renderExtOut(m);')
+rx(r'renderCables\(m\);\s*renderBreakdownChart\(m\);', 'renderCables(m);\n        renderBreakdownChart(m);\n        renderHourly(m);\n        renderExtOut(m);\n        renderRecs(m);')
 rx(r'(document\.getElementById\("lenGrid"\)\.value = state\.lenGrid;)', '\\g<0>\n        syncExt();')
 rx(r'(/\* =+\s*\n\s*8\. INITIALIZE)', partB + '\n      \\g<0>')
 rx(r'syncControlsFromState\(\);\s*renderPresets\(\);\s*fullRender\(\);', 'syncControlsFromState();\n      renderPresets();\n      buildExt();\n      fullRender();')
