@@ -78,6 +78,11 @@ module.exports = function mountSolar({ app, renderPage, guard = [], basePath = '
                     <li><strong>Solar array</strong> from peak sun hours and performance ratio: panel count and MPPT charge-controller rating.</li>
                     <li><strong>Best connection</strong> for the panels and for the battery bank: how many in series, how many strings in parallel, and why.</li>
                     <li><strong>Cable sizes</strong> for every run from the panels to the grid, with the breakers, fuses and surge protection each one needs.</li>
+                    <li><strong>Hourly load profile</strong>: each appliance has a start hour (fridges and freezers can be spread over 24 hours), so the battery is sized from the real hours the sun is down.</li>
+                    <li><strong>Site sun data</strong>: monthly peak sun hours for Kenyan towns including Homa Bay / Rangwe, or fetched from PVGIS for any latitude and longitude. The worst month is used by default.</li>
+                    <li><strong>Battery simulation</strong>: hour by hour through a clear day, a run of cloudy days and a recovery day, with optional grid outages and generator top-up, plus a generator size that also covers motor start-up.</li>
+                    <li><strong>Equipment presets</strong> for panels, hybrid inverters and batteries, and your own saved presets, with temperature-corrected string voltages.</li>
+                    <li><strong>Quotation</strong> in KES with margin and VAT, a clean customer print-out, payback, saved scenarios to compare, and test cases to check the results against other tools.</li>
                     <li><strong>CSV export</strong> and print / save as PDF.</li>
                 </ul>
             </div>
