@@ -359,13 +359,26 @@
       body { background: #fff; font-size: 11pt; }
       .app-container { max-width: 100%; padding: 0; }
       .header-actions, .presets-section, .quick-entry-panel, .table-toolbar, .table-actions,
-      .delete-col, .btn-icon-only, .modal-backdrop, .toast { display: none !important; }
+      .delete-col, .btn-icon-only, .modal-backdrop, .toast, .no-print { display: none !important; }
       .app-header { background: #0f172a !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; box-shadow: none; }
       .card, .kpi-card { box-shadow: none; border: 1px solid #cbd5e1; break-inside: avoid; }
       .kpi-grid { grid-template-columns: repeat(4, 1fr); }
       .table-input, .table-select { border: none; padding: 0; background: transparent; appearance: none; }
       .split-grid { grid-template-columns: 1fr 1fr; }
+      body.quote-mode .app-container > *:not(#quoteSheet) { display: none !important; }
+      body.quote-mode #quoteSheet { display: block !important; }
     }
+    .cycle-lbl { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 0.7rem; color: var(--slate-500); margin-top: 3px; white-space: nowrap; }
+    .quote-sheet { display: none; font-size: 10.5pt; color: #0f172a; }
+    .quote-sheet h1 { margin: 0 0 2px; font-size: 18pt; }
+    .quote-sheet h2 { margin: 16px 0 6px; font-size: 12pt; }
+    .quote-sheet table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    .quote-sheet th, .quote-sheet td { border-bottom: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; }
+    .quote-sheet th { background: #f1f5f9; font-size: 9pt; text-transform: uppercase; }
+    .quote-sheet .r { text-align: right; }
+    .quote-sheet .tot td { font-weight: 700; border-top: 2px solid #0f172a; }
+    .quote-sheet .meta { display: flex; justify-content: space-between; gap: 20px; margin: 10px 0; }
+    .quote-sheet .small { font-size: 9pt; color: #475569; }
   </style>
 </head>
 <body>
@@ -1053,7 +1066,6 @@
       const TEMP_DERATE_PVC = { 30: 1, 35: 0.94, 40: 0.87, 45: 0.79, 50: 0.71 };
       const TEMP_DERATE_XLPE = { 30: 1, 35: 0.96, 40: 0.91, 45: 0.87, 50: 0.82 };
       const PV_ROOF_DERATE = 0.65;       // PV cables sit under hot panels: about 65 C
-      const COLD_VOC_FACTOR = 1.15;      // Voc rises on cold mornings
       const STD_DC_BREAKER = [10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800];
       const STD_AC_BREAKER = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250];
       const STD_PV_FUSE = [10, 12, 15, 16, 20, 25, 32];
@@ -1138,6 +1150,7 @@ const SUN_TABLE = {
   "Nairobi": [5.8,6.0,5.7,5.0,4.6,4.4,4.2,4.6,5.5,5.6,5.0,5.3],
   "Mombasa": [6.0,6.3,6.1,5.2,4.6,4.7,4.6,5.0,5.8,6.0,5.8,5.8],
   "Kisumu": [5.6,5.9,5.5,4.9,5.0,5.2,5.0,5.2,5.6,5.5,5.1,5.2],
+  "Homa Bay / Rangwe": [5.6,5.9,5.5,4.9,5.0,5.2,5.0,5.2,5.6,5.5,5.1,5.2],
   "Nakuru": [6.0,6.2,5.9,5.2,4.9,4.7,4.4,4.7,5.5,5.6,5.3,5.6],
   "Eldoret": [5.9,6.1,5.7,5.1,5.0,4.9,4.5,4.7,5.5,5.6,5.2,5.6],
   "Nyeri": [5.6,5.9,5.6,4.9,4.4,4.1,3.8,4.1,5.0,5.2,4.8,5.2],
@@ -1146,6 +1159,9 @@ const SUN_TABLE = {
   "Lodwar": [6.4,6.7,6.6,6.2,6.0,5.9,5.9,6.2,6.6,6.5,6.2,6.2]
 };
 // GENERIC presets: replace with the exact panels, inverters and batteries you stock (datasheet values).
+const TOWN_COORDS = { "Nairobi": [-1.29, 36.82], "Mombasa": [-4.04, 39.67], "Kisumu": [-0.09, 34.77], "Homa Bay / Rangwe": [-0.63, 34.58], "Nakuru": [-0.30, 36.07],
+  "Eldoret": [0.51, 35.27], "Nyeri": [-0.42, 36.95], "Kitui / Machakos": [-1.52, 37.26], "Garissa": [-0.45, 39.65], "Lodwar": [3.12, 35.60] };
+const CYCLING_RX = /fridge|refrigerat|freezer|chiller|cooler|dispenser|cycling/i;
 const EQ_PANELS = [
   { n: "Generic 550 W (Voc 49.5, Vmp 41.5, Isc 14)", w: 550, voc: 49.5, vmp: 41.5, isc: 14, tcVoc: -0.27, tcVmp: -0.35 },
   { n: "Generic 450 W (Voc 41.4, Vmp 34.5, Isc 13.9)", w: 450, voc: 41.4, vmp: 34.5, isc: 13.9, tcVoc: -0.27, tcVmp: -0.35 },
@@ -1159,15 +1175,15 @@ const EQ_HYBRIDS = [
 ];
 const EQ_BATTS = [
   { n: "LiFePO4 51.2 V 100 Ah rack", unitV: 51.2, ah: 100, dod: 90, c: 0.5, sysV: 48 },
-  { n: "LiFePO4 12.8 V 200 Ah", unitV: 12, ah: 200, dod: 90, c: 0.5, sysV: 48 },
+  { n: "LiFePO4 12.8 V 200 Ah", unitV: 12.8, ah: 200, dod: 90, c: 0.5, sysV: 48 },
   { n: "Tubular lead-acid 12 V 200 Ah", unitV: 12, ah: 200, dod: 50, c: 0.15, sysV: 48 },
   { n: "AGM / Gel 12 V 100 Ah", unitV: 12, ah: 100, dod: 50, c: 0.15, sysV: 24 }
 ];
 const EXT_DEFAULTS = {
-  sunStart: 8, sunEnd: 17, town: "Nairobi", month: "worst", lat: -1.29, lon: 36.82, tiltDeg: 15, pvgisMonthly: null,
+  sunStart: 8, sunEnd: 17, town: "Homa Bay / Rangwe", month: "worst", lat: -0.63, lon: 34.58, tiltDeg: 15, pvgisMonthly: null,
   tcVoc: -0.27, tcVmp: -0.35, minTempC: 5, cellTempC: 65,
   chargeOn: false, chargeC: 0.2, badDays: 2, cloudFactor: 30, genOn: false, genOnPct: 30, genOffPct: 80,
-  customer: "", siteName: "", tariff: 28, genCost: 70, basis: "grid", vatPct: 16,
+  customer: "", siteName: "", quoteRef: "", issuer: "Tencent Innovations", quoteNotes: "", markupPct: 0, gridOn: false, outageStart: 18, outageHours: 6, valRef: {}, tariff: 28, genCost: 70, basis: "grid", vatPct: 16,
   prices: { panelW: 35, invKw: 24000, ctrlA: 350, liKwh: 40000, leadKwh: 15000, cuMm2m: 40, prot: 3500, bosW: 8, labourPct: 10 }
 };
 
@@ -1175,11 +1191,11 @@ const EXT_DEFAULTS = {
 
       const DEFAULT_STATE = {
         loads: [
-          { id: 1, name: "LED Lighting (10W bulbs)", group: "Lighting & Security", category: "essential", qty: 6, watts: 10, surge: 1, hours: 5 },
-          { id: 2, name: "Refrigerator (Cycling)", group: "Kitchen & Refrigeration", category: "essential", qty: 1, watts: 120, surge: 3, hours: 8 },
-          { id: 3, name: "Wi-Fi Router & Modem", group: "Living & Office", category: "essential", qty: 1, watts: 15, surge: 1, hours: 24 },
-          { id: 4, name: "LED Television", group: "Living & Office", category: "non-essential", qty: 1, watts: 80, surge: 1, hours: 4 },
-          { id: 5, name: "Laptop & Phone Charging", group: "Living & Office", category: "non-essential", qty: 1, watts: 65, surge: 1, hours: 3 }
+          { id: 1, name: "LED Lighting (10W bulbs)", group: "Lighting & Security", category: "essential", qty: 6, watts: 10, surge: 1, hours: 5, start: 18, cycle: false },
+          { id: 2, name: "Refrigerator (Cycling)", group: "Kitchen & Refrigeration", category: "essential", qty: 1, watts: 120, surge: 3, hours: 8, start: 0, cycle: true },
+          { id: 3, name: "Wi-Fi Router & Modem", group: "Living & Office", category: "essential", qty: 1, watts: 15, surge: 1, hours: 24, start: 0, cycle: false },
+          { id: 4, name: "LED Television", group: "Living & Office", category: "non-essential", qty: 1, watts: 80, surge: 1, hours: 4, start: 18, cycle: false },
+          { id: 5, name: "Laptop & Phone Charging", group: "Living & Office", category: "non-essential", qty: 1, watts: 65, surge: 1, hours: 3, start: 18, cycle: false }
         ],
         marginPct: 20,
         autonomyDays: 1,
@@ -1238,6 +1254,7 @@ const EXT_DEFAULTS = {
                 watts: Math.max(0, Number(l.watts) || 0),
                 surge: Math.max(1, Number(l.surge) || 1),
                 start: l.start === undefined ? 18 : clamp(l.start, 0, 23, 18),
+                cycle: l.cycle === undefined ? CYCLING_RX.test(String(l.name || "")) : !!l.cycle,
                 hours: Math.min(24, Math.max(0, Number(l.hours) || 0))
               })),
               marginPct: clamp(parsed.marginPct, 0, 50, 20),
@@ -1770,7 +1787,7 @@ const EXT_DEFAULTS = {
         if (state.loads.length === 0) {
           el.loadTableBody.innerHTML = `
             <tr>
-              <td colspan="9" class="empty-state">
+              <td colspan="10" class="empty-state">
                 No appliances added yet. Use the <strong>Add Any Custom Appliance</strong> bar above, pick a preset, or click <strong>Browse All Appliances (55+)</strong>.
               </td>
             </tr>
@@ -1781,7 +1798,7 @@ const EXT_DEFAULTS = {
         if (filtered.length === 0) {
           el.loadTableBody.innerHTML = `
             <tr>
-              <td colspan="9" class="empty-state">
+              <td colspan="10" class="empty-state">
                 No added appliances match your current search/category filter.
               </td>
             </tr>
@@ -1827,7 +1844,7 @@ const EXT_DEFAULTS = {
               <td class="num-col">
                 <input type="number" class="table-input num-input" data-field="hours" min="0" max="24" step="0.1" value="${item.hours}" aria-label="Active hours per day" />
               </td>
-              <td class="num-col"><input type="number" class="table-input num-input" data-field="start" min="0" max="23" step="1" value="${item.start === undefined ? 18 : item.start}" aria-label="Start hour" /></td>
+              <td class="num-col"><input type="number" class="table-input num-input" data-field="start" min="0" max="23" step="1" value="${item.start === undefined ? 18 : item.start}" aria-label="Start hour" /><label class="cycle-lbl" title="Tick for fridges, freezers and other cycling loads: the hours/day are spread evenly over the 24 hours instead of running in one block"><input type="checkbox" data-field="cycle" ${item.cycle ? "checked" : ""} /> spread 24h</label></td>
               <td class="num-col computed-cell" data-cell="dailyWh">${fmtNum(c.dailyWh)} Wh</td>
               <td class="num-col surge-cell" data-cell="peakSurge">${fmtNum(c.peakW)} W</td>
               <td class="center-col delete-col">
@@ -2197,6 +2214,7 @@ const EXT_DEFAULTS = {
         state.loads.push({
           id: nextId++,
           start: itemData.start === undefined ? 18 : clamp(itemData.start, 0, 23, 18),
+          cycle: itemData.cycle === undefined ? CYCLING_RX.test(String(itemData.name || "")) : !!itemData.cycle,
           name: itemData.name,
           group: itemData.group || "Living & Office",
           category: itemData.category || "essential",
@@ -2377,6 +2395,8 @@ const EXT_DEFAULTS = {
 
         if (field === "name") {
           load.name = e.target.value;
+        } else if (field === "cycle") {
+          load.cycle = e.target.checked;
         } else {
           load[field] = parseFloat(e.target.value) || 0;
         }
@@ -2472,6 +2492,8 @@ const EXT_DEFAULTS = {
 
       document.getElementById("inputSunHours").addEventListener("input", (e) => {
         state.sunHours = clamp(e.target.value, 1, 10, 5);
+        state.ext.month = "manual";
+        syncExt();
         updateCalculationsUI();
       });
       document.getElementById("inputPanelWatts").addEventListener("input", (e) => {
@@ -2603,6 +2625,7 @@ const EXT_DEFAULTS = {
       });
 
       el.btnPrint.addEventListener("click", () => {
+        document.body.classList.remove("quote-mode");
         window.print();
       });
 
@@ -2611,7 +2634,7 @@ const EXT_DEFAULTS = {
          EXTENSIONS: hourly profile, monthly sun, equipment, simulation, grid/generator, quote, scenarios
          ====================================================================== */
       const $id = (i) => document.getElementById(i);
-      const STR_KEYS = ["town", "month", "basis", "customer", "siteName"];
+      const STR_KEYS = ["town", "month", "basis", "customer", "siteName", "quoteRef", "issuer", "quoteNotes"];
       const SCN_KEY = "solar_scenarios_v1";
       const STD_GEN_KVA = [3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 100];
 
@@ -2625,7 +2648,13 @@ const EXT_DEFAULTS = {
         loads.forEach((it) => {
           const c = rowCalc(it);
           if (!c.runningW || !c.hours) return;
-          const s = Math.floor(Number(it.start) || 0) % 24;
+          if (it.cycle) {                       // cycling load (fridge, freezer): energy spread evenly over the day
+            const w = c.runningW * c.hours / 24;
+            for (let k = 0; k < 24; k++) h[k] += w;
+            return;
+          }
+          const s0 = it.start === undefined ? 18 : (Number(it.start) || 0);
+          const s = ((Math.floor(s0) % 24) + 24) % 24;
           let rem = c.hours;
           for (let k = 0; k < 24 && rem > 0; k++) { h[(s + k) % 24] += c.runningW * Math.min(1, rem); rem -= 1; }
         });
@@ -2639,6 +2668,7 @@ const EXT_DEFAULTS = {
       }
       function applySun() {
         const a = monthlyArr(), e = state.ext;
+        if (e.month === "manual") { $id("inputSunHours").value = state.sunHours; return; }
         const v = e.month === "worst" ? Math.min(...a) : a[Number(e.month)];
         state.sunHours = Math.round(clamp(v, 1, 10, 5) * 100) / 100;
         $id("inputSunHours").value = state.sunHours;
@@ -2656,16 +2686,23 @@ const EXT_DEFAULTS = {
         const bad = Math.min(5, Math.max(0, Math.round(e.badDays)));
         const factors = [1, ...Array(bad).fill(e.cloudFactor / 100), 1];
         const chDc = Math.min(m.recInverterKw * 1000 * INVERTER_EFFICIENCY, cap * e.chargeC);
-        let E = cap, unmet = 0, unmetH = 0, loadSum = 0, genH = 0, genWh = 0, genRun = false, minSoc = 100;
+        const outS = Math.round(clamp(e.outageStart, 0, 23, 18)), outN = Math.round(clamp(e.outageHours, 0, 24, 6));
+        const gridDown = (hr) => ((hr - outS + 24) % 24) < outN;
+        let E = cap, unmet = 0, unmetH = 0, loadSum = 0, genH = 0, genWh = 0, gridWh = 0, genRun = false, minSoc = 100;
         const soc = [];
         factors.forEach((f) => {
           for (let h = 0; h < 24; h++) {
             const loadAc = m.hp[h], load = loadAc / INVERTER_EFFICIENCY;
             const pv = m.dailyYieldWh * f * shape[h] / shapeSum;
             loadSum += loadAc;
+            const gridUp = !!e.gridOn && !gridDown(h);
             const s0 = (E - floorE) / Math.max(1, cap - floorE);
-            if (e.genOn) { if (s0 < e.genOnPct / 100) genRun = true; if (s0 >= e.genOffPct / 100) genRun = false; } else genRun = false;
-            if (genRun) {
+            if (gridUp) genRun = false;
+            else if (e.genOn) { if (s0 < e.genOnPct / 100) genRun = true; if (s0 >= e.genOffPct / 100) genRun = false; } else genRun = false;
+            if (gridUp) {
+              gridWh += loadAc + (e.chargeOn ? chDc / INVERTER_EFFICIENCY : 0);
+              E = Math.min(cap, E + (pv + (e.chargeOn ? chDc : 0)) * eff);
+            } else if (genRun) {
               genH++; genWh += loadAc + chDc / INVERTER_EFFICIENCY;
               E = Math.min(cap, E + (pv + chDc) * eff);
             } else {
@@ -2674,14 +2711,14 @@ const EXT_DEFAULTS = {
               else {
                 const need = -net, give = Math.min(need, Math.max(0, E - floorE) * eff);
                 E -= give / eff;
-                if (need - give > 1) { unmet += (need - give) * INVERTER_EFFICIENCY; unmetH++; }
+                if (need - give > Math.max(5, load * 0.02)) { unmet += (need - give) * INVERTER_EFFICIENCY; unmetH++; }
               }
             }
             const sp = Math.max(0, (E - floorE) / Math.max(1, cap - floorE) * 100);
             soc.push(sp); if (sp < minSoc) minSoc = sp;
           }
         });
-        return { soc, days: factors.length, factors, unmet, unmetH, loadSum, minSoc, genH, genWh };
+        return { soc, days: factors.length, factors, unmet, unmetH, loadSum, minSoc, genH, genWh, gridWh };
       }
 
       function renderHourly(m) {
@@ -2707,6 +2744,8 @@ const EXT_DEFAULTS = {
         add("Mounting & balance of system", `${fmtNum(m.installedArrayWp / 1000, 2)} kWp`, m.installedArrayWp * p.bosW);
         const base = L.reduce((a, l) => a + l[2], 0);
         add("Installation labour", `${p.labourPct}%`, base * p.labourPct / 100);
+        const mk = 1 + (Number(e.markupPct) || 0) / 100;
+        if (mk !== 1) L.forEach((l) => { l[2] = Math.round(l[2] * mk); });
         const sub = L.reduce((a, l) => a + l[2], 0), vat = sub * e.vatPct / 100, total = sub + vat;
         const kwh = Math.min(m.dailyYieldWh, m.totalDailyWh) * 365 / 1000;
         const saving = kwh * (e.basis === "gen" ? e.genCost : e.tariff);
@@ -2719,11 +2758,13 @@ const EXT_DEFAULTS = {
         const arr = monthlyArr(), mn = Math.min(...arr);
         $id("extSun").innerHTML = `<div style="display:grid;grid-template-columns:repeat(12,1fr);gap:4px;font-size:.72rem;text-align:center;">${arr.map((v, i) =>
           `<div style="padding:4px 0;border-radius:4px;background:${v === mn ? "var(--rose-50)" : "var(--slate-100)"};font-weight:${v === mn ? 800 : 600}"><div style="color:var(--slate-500)">${MONTHS[i]}</div>${v.toFixed(1)}</div>`).join("")}</div>
-          <div class="param-help">Using <strong>${state.sunHours} h/day</strong> (${e.month === "worst" ? "worst month: " + MONTHS[arr.indexOf(mn)] : MONTHS[Number(e.month)]}) for ${escapeHtml(e.town)}. Built-in values are approximate: confirm with PVGIS.</div>`;
+          <div class="param-help">Using <strong>${state.sunHours} h/day</strong> (${e.month === "worst" ? "worst month: " + MONTHS[arr.indexOf(mn)] : e.month === "manual" ? "typed value" : MONTHS[Number(e.month)]}) for ${escapeHtml(e.town)}. Built-in values are approximate: confirm with PVGIS.${e.town === "PVGIS" && !(Array.isArray(e.pvgisMonthly) && e.pvgisMonthly.length === 12) ? ' <strong style="color:#e11d48;">PVGIS data has not been fetched, so Nairobi values are shown. Click "Fetch from PVGIS".</strong>' : ""}</div>`;
 
         const s = simulate(m);
         const chAc = Math.min(m.recInverterKw * 1000, m.battBankKwh * 1000 * e.chargeC) / INVERTER_EFFICIENCY;
-        const genKva = nextStd(STD_GEN_KVA, (m.totalRunningW + chAc) * 1.25 / 0.8 / 1000);
+        const genRunKva = (m.totalRunningW + chAc) * 1.25 / 0.8 / 1000;
+        const genStartKva = (m.estimatedPeakSurgeW + chAc) / 0.8 / 1000 / 2;
+        const genKva = nextStd(STD_GEN_KVA, Math.max(genRunKva, genStartKva));
         let html = "";
         if (!s) html = "Add loads to run the simulation.";
         else {
@@ -2733,9 +2774,9 @@ const EXT_DEFAULTS = {
             <svg viewBox="0 0 300 100" preserveAspectRatio="none" style="width:100%;height:110px;background:var(--slate-50);border:1px solid var(--slate-200);border-radius:6px;margin-top:6px;">
               ${s.factors.map((f, d) => `<rect x="${d * 300 / s.days}" y="0" width="${300 / s.days}" height="100" fill="${f < 1 ? "#cbd5e1" : "#fef3c7"}" opacity=".5"/>`).join("")}
               <polyline points="${pts}" fill="none" stroke="#059669" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg>
-            <div class="param-help">Battery state of charge over ${s.days} days (1 clear, ${s.days - 2} at ${e.cloudFactor}% sun, 1 clear). Lowest usable charge: <strong>${fmtNum(s.minSoc)}%</strong>.${e.genOn ? ` Generator ran <strong>${s.genH} h</strong> and produced about ${fmtNum(s.genWh / 1000, 1)} kWh.` : ""}</div>`;
+            <div class="param-help">Battery state of charge over ${s.days} days (1 clear, ${s.days - 2} at ${e.cloudFactor}% sun, 1 clear). Lowest usable charge: <strong>${fmtNum(s.minSoc)}%</strong>.${e.gridOn ? ` The grid supplied about <strong>${fmtNum(s.gridWh / 1000, 1)} kWh</strong>.` : ""}${e.genOn ? ` Generator ran <strong>${s.genH} h</strong> and produced about ${fmtNum(s.genWh / 1000, 1)} kWh.` : ""}</div>`;
         }
-        html += `<div class="param-help" style="margin-top:6px;">Generator or grid charging sizing: charger draws about <strong>${fmtNum(chAc)} W AC</strong> (${e.chargeC}C). Suggested generator: <strong>${genKva} kVA</strong> (loads + charger + 25%).${e.chargeOn ? ` The ATS → grid run and breaker above already include this charger (${fmtNum(m.chargeW)} W).` : " Tick “charge from grid/generator” to include the charger in the ATS → grid cable and breaker."}</div>`;
+        html += `<div class="param-help" style="margin-top:6px;">Generator or grid charging sizing: charger draws about <strong>${fmtNum(chAc)} W AC</strong> (${e.chargeC}C). Suggested generator: <strong>${genKva} kVA</strong> (${genStartKva > genRunKva ? "set by motor start-up surge" : "loads + charger + 25%"}; the start-up check assumes the set can briefly deliver about 2× its rating).${e.chargeOn ? ` The ATS → grid run and breaker above already include this charger (${fmtNum(m.chargeW)} W).` : " Tick “charge from grid/generator” to include the charger in the ATS → grid cable and breaker."}</div>`;
         $id("extSim").innerHTML = html;
 
         const q = quoteCalc(m);
@@ -2744,8 +2785,9 @@ const EXT_DEFAULTS = {
           <div class="table-wrapper"><table class="load-table" style="min-width:480px;"><thead><tr><th>Item</th><th>Quantity</th><th class="num-col">KES</th></tr></thead><tbody>
           ${q.L.map((l) => `<tr><td>${escapeHtml(l[0])}</td><td>${escapeHtml(l[1])}</td><td class="num-col">${fmtNum(l[2])}</td></tr>`).join("")}
           </tbody><tfoot><tr><td colspan="2">Subtotal</td><td class="num-col">${fmtNum(q.sub)}</td></tr><tr><td colspan="2">VAT ${e.vatPct}%</td><td class="num-col">${fmtNum(q.vat)}</td></tr><tr><td colspan="2">Total</td><td class="num-col">KES ${fmtNum(q.total)}</td></tr></tfoot></table></div>
-          <div class="param-help">Solar energy used about ${fmtNum(q.kwh)} kWh/year, worth KES ${fmtNum(q.saving)}/year at KES ${e.basis === "gen" ? e.genCost + "/kWh (generator fuel)" : e.tariff + "/kWh (grid)"}. Simple payback: <strong>${q.payback > 0 ? fmtNum(q.payback, 1) + " years" : "n/a"}</strong>. Unit prices are placeholders: set your own below.</div>`;
+          <div class="param-help no-print">Solar energy used about ${fmtNum(q.kwh)} kWh/year, worth KES ${fmtNum(q.saving)}/year at KES ${e.basis === "gen" ? e.genCost + "/kWh (generator fuel)" : e.tariff + "/kWh (grid)"}. Simple payback: <strong>${q.payback > 0 ? fmtNum(q.payback, 1) + " years" : "n/a"}</strong>. Set your own unit prices below.</div>`;
         renderScn();
+        renderVal(m);
       }
 
       function scnGet() { try { return JSON.parse(localStorage.getItem(SCN_KEY)) || []; } catch (x) { return []; } }
@@ -2777,15 +2819,15 @@ const EXT_DEFAULTS = {
       function applyPreset(kind, idx) {
         const e = state.ext;
         if (kind === "panel") {
-          const p = EQ_PANELS[idx]; if (!p) return;
+          const p = presetList("panel")[idx]; if (!p) return;
           Object.assign(state, { panelWatts: p.w, panelVoc: p.voc, panelVmp: p.vmp, panelIsc: p.isc });
           e.tcVoc = p.tcVoc; e.tcVmp = p.tcVmp;
           ["inputPanelWatts:panelWatts", "inputVoc:panelVoc", "inputVmp:panelVmp", "inputIsc:panelIsc"].forEach((s) => { const [i, k] = s.split(":"); $id(i).value = state[k]; });
         } else if (kind === "hybrid") {
-          const p = EQ_HYBRIDS[idx]; if (!p) return;
+          const p = presetList("hybrid")[idx]; if (!p) return;
           Object.assign(state, { inverterType: "hybrid", systemVoltage: p.sysV, hybridMaxV: p.maxV, hybridMinV: p.minV, hybridMppts: p.mppts, hybridMppIn: p.mppIn, hybridMaxPvW: p.maxPv, hybridBattA: p.battA });
         } else if (kind === "batt") {
-          const p = EQ_BATTS[idx]; if (!p) return;
+          const p = presetList("batt")[idx]; if (!p) return;
           Object.assign(state, { battUnitV: p.unitV, battUnitAh: p.ah, dodPct: p.dod, dischargeC: p.c, systemVoltage: p.sysV });
         }
         syncControlsFromState(); updateCalculationsUI();
@@ -2810,7 +2852,7 @@ const EXT_DEFAULTS = {
         const S = (k, l, opts) => `<div><label class="param-help" for="x_${k}">${l}</label><select id="x_${k}" data-ext="${k}" class="form-control">${opts.map((o) => `<option value="${o[0]}">${o[1]}</option>`).join("")}</select></div>`;
         const C = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" data-ext="${k}"> ${l}</label>`;
         const P = (k, l) => `<div><label class="param-help">${l}</label><input type="number" min="0" data-price="${k}" class="form-control"></div>`;
-        const PS = (kind, l, arr) => `<div><label class="param-help">${l}</label><select class="form-control" data-act="preset-${kind}"><option value="">— choose (generic: replace with your stock) —</option>${arr.map((p, i) => `<option value="${i}">${p.n}</option>`).join("")}</select></div>`;
+        const PS = (kind, l) => `<div><label class="param-help">${l}</label><select class="form-control" data-act="preset-${kind}"></select></div>`;
         const grid = (inner) => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;">${inner}</div>`;
         sec.innerHTML = `
           <div class="card-header"><div><h2 class="card-title">Site, Equipment, Simulation &amp; Quote</h2>
@@ -2819,33 +2861,46 @@ const EXT_DEFAULTS = {
             <h3 class="card-title" style="margin-bottom:8px;">1. Hourly load window &amp; site sun</h3>
             ${grid(F("sunStart", "Battery not needed from hour (sun up)", 'min="0" max="23" step="1"') + F("sunEnd", "…until hour (sun down)", 'min="1" max="24" step="1"') +
               S("town", "Town (monthly sun)", [...Object.keys(SUN_TABLE).map((t) => [t, t]), ["PVGIS", "PVGIS (fetched for lat/lon)"]]) +
-              S("month", "Design month", [["worst", "Worst month (auto)"], ...MONTHS.map((mm, i) => [i, mm])]))}
+              S("month", "Design month", [["worst", "Worst month (auto)"], ["manual", "Manual (typed value)"], ...MONTHS.map((mm, i) => [i, mm])]))}
             ${grid(F("lat", "Latitude", 'step="0.01"') + F("lon", "Longitude", 'step="0.01"') + F("tiltDeg", "Panel tilt (°)", 'min="0" max="90"') +
               `<div style="align-self:end;"><button type="button" class="btn btn-secondary" data-act="pvgis">Fetch from PVGIS</button> <span id="pvgisStatus" class="param-help"></span></div>`)}
             <div id="extSun" style="margin-bottom:18px;"></div>
 
             <h3 class="card-title" style="margin-bottom:8px;">2. Equipment presets &amp; temperature coefficients</h3>
             ${grid(PS("panel", "Panel", EQ_PANELS) + PS("hybrid", "Hybrid inverter", EQ_HYBRIDS) + PS("batt", "Battery", EQ_BATTS))}
-            ${grid(F("tcVoc", "Voc temp. coeff. (%/°C)", 'step="0.01"') + F("tcVmp", "Vmp temp. coeff. (%/°C)", 'step="0.01"') + F("minTempC", "Coldest panel temp. (°C)", 'step="1"') + F("cellTempC", "Hot cell temp. (°C)", 'step="1"'))}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <button type="button" class="btn btn-secondary" style="padding:6px 10px;min-height:32px;font-size:.78rem;" data-act="savePreset-panel">Save current panel as preset</button>
+              <button type="button" class="btn btn-secondary" style="padding:6px 10px;min-height:32px;font-size:.78rem;" data-act="savePreset-hybrid">Save current hybrid inverter as preset</button>
+              <button type="button" class="btn btn-secondary" style="padding:6px 10px;min-height:32px;font-size:.78rem;" data-act="savePreset-batt">Save current battery as preset</button></div>
+            <div id="myPresets" class="param-help" style="margin-bottom:12px;"></div>
+            ${grid(F("tcVoc", "Voc temp. coeff. (%/°C)", 'step="0.01"') + F("tcVmp", "Vmp temp. coeff. (%/°C)", 'step="0.01"') + F("minTempC", "Coldest panel temp. (°C): use lower for highlands", 'step="1"') + F("cellTempC", "Hot cell temp. (°C)", 'step="1"'))}
 
             <h3 class="card-title" style="margin-bottom:8px;">3. Grid / generator charging &amp; bad-weather simulation</h3>
             ${grid(`<div style="align-self:end;">${C("chargeOn", "Battery also charges from grid / generator")}</div>` + F("chargeC", "Charger rate (C)", 'min="0.05" max="1" step="0.05"') +
               F("badDays", "Bad-weather days", 'min="0" max="5" step="1"') + F("cloudFactor", "Sun on bad days (%)", 'min="5" max="100" step="5"') +
               `<div style="align-self:end;">${C("genOn", "Generator starts when battery is low")}</div>` + F("genOnPct", "Gen start at usable charge (%)", 'min="5" max="80" step="5"') + F("genOffPct", "Gen stop at (%)", 'min="20" max="100" step="5"'))}
+            ${grid(C("gridOn", "Grid is available except during a daily outage") + F("outageStart", "Outage starts at hour", 'min="0" max="23" step="1"') + F("outageHours", "Outage length (hours/day)", 'min="0" max="24" step="1"'))}
+            <div class="param-help" style="margin:-6px 0 10px;">With the grid on, the battery recharges from the panels (and from the grid if charging is ticked) and is tested only through the outage. The battery size above still assumes the grid is off for every non-sun hour, which is the cautious choice.</div>
             <div id="extSim" class="tech-note-box" style="margin-top:0;margin-bottom:18px;"></div>
 
             <h3 class="card-title" style="margin-bottom:8px;">4. Customer quote (KES)</h3>
             ${grid(F("customer", "Customer", 'maxlength="80"', "text") + F("siteName", "Site / location", 'maxlength="80"', "text") + F("tariff", "Grid tariff (KES/kWh)", 'min="0" step="0.5"') +
-              F("genCost", "Generator cost (KES/kWh)", 'min="0" step="1"') + S("basis", "Payback against", [["grid", "Grid tariff"], ["gen", "Generator fuel"]]) + F("vatPct", "VAT (%)", 'min="0" max="30" step="1"'))}
-            <details style="margin-bottom:12px;"><summary style="cursor:pointer;font-weight:700;">Unit prices (placeholders: set your own)</summary><div style="margin-top:10px;">
+              F("genCost", "Generator cost (KES/kWh)", 'min="0" step="1"') + S("basis", "Payback against", [["grid", "Grid tariff"], ["gen", "Generator fuel"]]) + F("vatPct", "VAT (%)", 'min="0" max="30" step="1"') +
+              F("markupPct", "Markup / margin (%)", 'min="0" max="200" step="1"') + F("quoteRef", "Quote reference", 'maxlength="40"', "text") + F("issuer", "Quote issued by", 'maxlength="80"', "text") + F("quoteNotes", "Notes printed on the quote", 'maxlength="400"', "text"))}
+            <details class="no-print" style="margin-bottom:12px;"><summary style="cursor:pointer;font-weight:700;">Unit prices (placeholders: set your own)</summary><div style="margin-top:10px;">
             ${grid(P("panelW", "Panels KES/W") + P("invKw", "Inverter KES/kW") + P("ctrlA", "MPPT KES per A") + P("liKwh", "Lithium KES/kWh") + P("leadKwh", "Lead-acid KES/kWh") + P("cuMm2m", "Copper KES per mm²·m") + P("prot", "Protection KES/item") + P("bosW", "Mounting KES/W") + P("labourPct", "Labour %"))}</div></details>
-            <div id="extBom" style="margin-bottom:18px;"></div>
+            <div id="extBom" style="margin-bottom:12px;"></div>
+            <div style="margin-bottom:18px;"><button type="button" class="btn btn-primary" data-act="printQuote">Print customer quote</button> <span class="param-help">Prints a clean quotation (no costs per item, no internal notes) with the customer, system summary, items and total.</span></div>
 
             <h3 class="card-title" style="margin-bottom:8px;">5. Scenarios</h3>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;"><input id="scnName" class="form-control" style="max-width:260px;" placeholder="Scenario name, e.g. Lithium 48V"><button type="button" class="btn btn-primary" data-act="scnSaveNew">Save current design</button></div>
             <div id="extScn"></div>
+            ${valHtml()}
           </div>`;
         document.querySelector(".app-footer").insertAdjacentElement("beforebegin", sec);
+        const qs = document.createElement("div"); qs.id = "quoteSheet"; qs.className = "quote-sheet";
+        document.querySelector(".app-container").appendChild(qs);
+        refreshPresetSelects(); renderUserPresets();
         const pvc = $id("pvConnBox");
         if (pvc) { const rb = document.createElement("div"); rb.className = "tech-note-box"; rb.id = "recBox"; rb.style.display = "none"; pvc.insertAdjacentElement("afterend", rb); }
         sec.querySelectorAll("[data-ext]").forEach((n) => {
@@ -2854,12 +2909,14 @@ const EXT_DEFAULTS = {
         syncExt();
         const onExt = (ev) => {
           const t = ev.target;
+          if (t.dataset.val) { state.ext.valRef = Object.assign({}, state.ext.valRef, { [t.dataset.val]: t.value }); updateCalculationsUI(); return; }
           if (t.dataset.price) { state.ext.prices = Object.assign({}, EXT_DEFAULTS.prices, state.ext.prices, { [t.dataset.price]: Math.max(0, parseFloat(t.value) || 0) }); updateCalculationsUI(); return; }
           if (t.dataset.act && t.dataset.act.startsWith("preset-")) { if (ev.type === "change" && t.value !== "") { applyPreset(t.dataset.act.slice(7), Number(t.value)); t.value = ""; } return; }
           const k = t.dataset.ext; if (!k) return;
           const v = t.type === "checkbox" ? t.checked : (STR_KEYS.includes(k) ? t.value : parseFloat(t.value));
           if (typeof v === "number" && !Number.isFinite(v)) return;
           state.ext[k] = v;
+          if (k === "town" && TOWN_COORDS[v]) { state.ext.lat = TOWN_COORDS[v][0]; state.ext.lon = TOWN_COORDS[v][1]; syncExt(); }
           if (k === "town" || k === "month") applySun();
           updateCalculationsUI();
         };
@@ -2868,15 +2925,143 @@ const EXT_DEFAULTS = {
           const b = ev.target.closest("button[data-act]"); if (!b) return;
           const act = b.dataset.act, i = Number(b.dataset.i), a = scnGet();
           if (act === "pvgis") fetchPvgis();
+          else if (act === "printQuote") printQuote();
+          else if (act.startsWith("savePreset-")) saveUserPreset(act.slice(11));
+          else if (act === "delPreset") delUserPreset(b.dataset.kind, Number(b.dataset.i));
+          else if (act === "valCase") loadValCase(Number(b.dataset.i));
           else if (act === "scnSaveNew") { scnSave(($id("scnName").value || "").trim() || "Scenario " + (a.length + 1)); $id("scnName").value = ""; showToast("Scenario saved"); }
           else if (act === "scnDup" && a[i]) { a.push(Object.assign({}, a[i], { name: a[i].name + " copy" })); scnSet(a); renderScn(); }
           else if (act === "scnDel" && a[i]) { a.splice(i, 1); scnSet(a); renderScn(); }
           else if (act === "scnLoad" && a[i]) {
             state = JSON.parse(JSON.stringify(a[i].state)); state.ext = Object.assign({}, EXT_DEFAULTS, state.ext);
+            state.loads.forEach((l) => { if (l.start === undefined) l.start = 18; if (l.cycle === undefined) l.cycle = CYCLING_RX.test(String(l.name || "")); });
             nextId = state.loads.reduce((mx, it) => Math.max(mx, it.id), 0) + 1;
             syncControlsFromState(); fullRender(); showToast("Scenario loaded");
           }
         });
+      }
+
+
+      /* ---------- your own equipment presets (kept in this browser) ---------- */
+      const UP_KEY = "solar_user_presets_v1";
+      function upGet() {
+        try { const o = JSON.parse(localStorage.getItem(UP_KEY)) || {}; return { panel: Array.isArray(o.panel) ? o.panel : [], hybrid: Array.isArray(o.hybrid) ? o.hybrid : [], batt: Array.isArray(o.batt) ? o.batt : [] }; }
+        catch (x) { return { panel: [], hybrid: [], batt: [] }; }
+      }
+      function upSet(o) { try { localStorage.setItem(UP_KEY, JSON.stringify(o)); } catch (x) { /* ignore */ } }
+      const BASE_PRESETS = () => ({ panel: EQ_PANELS, hybrid: EQ_HYBRIDS, batt: EQ_BATTS });
+      function presetList(kind) { return BASE_PRESETS()[kind].concat(upGet()[kind]); }
+      function refreshPresetSelects() {
+        ["panel", "hybrid", "batt"].forEach((k) => {
+          const s = document.querySelector('select[data-act="preset-' + k + '"]'); if (!s) return;
+          const base = BASE_PRESETS()[k].length;
+          s.innerHTML = '<option value="">— choose (generic, or ★ your own) —</option>' + presetList(k).map((p, i) => '<option value="' + i + '">' + escapeHtml((i >= base ? "★ " : "") + p.n) + '</option>').join("");
+        });
+      }
+      function renderUserPresets() {
+        const box = $id("myPresets"); if (!box) return;
+        const u = upGet(), names = { panel: "Panel", hybrid: "Hybrid inverter", batt: "Battery" }, rows = [];
+        ["panel", "hybrid", "batt"].forEach((k) => u[k].forEach((p, i) => rows.push('<div style="display:flex;gap:8px;align-items:center;margin-top:4px;"><span><strong>' + names[k] + ':</strong> ' + escapeHtml(p.n) + '</span><button type="button" class="btn btn-danger-ghost" style="padding:2px 8px;min-height:26px;font-size:.72rem;" data-act="delPreset" data-kind="' + k + '" data-i="' + i + '">Delete</button></div>')));
+        box.innerHTML = rows.length ? "<strong>Your saved presets</strong>" + rows.join("") : "No saved presets yet. Set the values from a datasheet, then click a Save button above.";
+      }
+      function saveUserPreset(kind) {
+        const nm = (window.prompt("Name for this preset (brand and model):") || "").trim().slice(0, 60); if (!nm) return;
+        const e = state.ext; let p;
+        if (kind === "panel") p = { n: nm, w: state.panelWatts, voc: state.panelVoc, vmp: state.panelVmp, isc: state.panelIsc, tcVoc: e.tcVoc, tcVmp: e.tcVmp };
+        else if (kind === "hybrid") p = { n: nm, sysV: state.systemVoltage, maxV: state.hybridMaxV, minV: state.hybridMinV, mppts: state.hybridMppts, mppIn: state.hybridMppIn, maxPv: state.hybridMaxPvW, battA: state.hybridBattA };
+        else p = { n: nm, unitV: state.battUnitV, ah: state.battUnitAh, dod: state.dodPct, c: state.dischargeC, sysV: state.systemVoltage };
+        const u = upGet(); u[kind].push(p); upSet(u); refreshPresetSelects(); renderUserPresets(); showToast("Preset saved");
+      }
+      function delUserPreset(kind, i) {
+        const u = upGet(); if (!u[kind] || !u[kind][i]) return;
+        u[kind].splice(i, 1); upSet(u); refreshPresetSelects(); renderUserPresets(); showToast("Preset deleted");
+      }
+
+      /* ---------- customer quotation sheet ---------- */
+      function printQuote() {
+        const m = computeMetrics(), q = quoteCalc(m), e = state.ext;
+        if (!q.L.length) { showToast("Add loads first"); return; }
+        const sheet = $id("quoteSheet"), date = new Date().toISOString().slice(0, 10);
+        const sys = [
+          ["Solar array", m.panelCount + " × " + fmtNum(state.panelWatts) + " W panels (" + fmtNum(m.installedArrayWp / 1000, 2) + " kWp)"],
+          ["Inverter", fmtNum(m.recInverterKw, 1) + " kW / " + fmtNum(m.recInverterKva, 2) + " kVA, " + (m.acPhases === 3 ? "three-phase 415 V" : "single-phase 240 V") + (m.isHybrid ? ", hybrid with built-in MPPT" : "")],
+          ["Battery bank", fmtNum(m.battBankKwh, 2) + " kWh " + (m.battIsLead ? "lead-acid" : "lithium") + " (" + m.battUnits + " × " + state.battUnitV + " V " + state.battUnitAh + " Ah), " + state.systemVoltage + " V system"]
+        ];
+        if (!m.isHybrid) sys.push(["Charge controller", m.controllerCount + " × " + m.controllerRating + " A MPPT"]);
+        sys.push(["Daily load served", fmtNum(m.totalDailyWh / 1000, 2) + " kWh/day"]);
+        sys.push(["Estimated solar yield", fmtNum(m.dailyYieldWh / 1000, 2) + " kWh/day (" + state.sunHours + " peak sun hours, " + state.performanceRatio + "% performance ratio)"]);
+        sheet.innerHTML = '<h1>Solar System Quotation</h1><div class="small">' + escapeHtml(e.issuer || "") + '</div>' +
+          '<div class="meta"><div><strong>Customer:</strong> ' + escapeHtml(e.customer || "") + '<br><strong>Site:</strong> ' + escapeHtml(e.siteName || "") + '</div><div style="text-align:right"><strong>Quote ref:</strong> ' + escapeHtml(e.quoteRef || "") + '<br><strong>Date:</strong> ' + date + '</div></div>' +
+          '<h2>Proposed system</h2><table><tbody>' + sys.map((r) => '<tr><td style="width:30%"><strong>' + escapeHtml(r[0]) + '</strong></td><td>' + escapeHtml(r[1]) + '</td></tr>').join("") + '</tbody></table>' +
+          '<h2>Items and prices (KES)</h2><table><thead><tr><th>Item</th><th>Quantity</th><th class="r">Amount (KES)</th></tr></thead><tbody>' +
+          q.L.map((l) => '<tr><td>' + escapeHtml(l[0]) + '</td><td>' + escapeHtml(l[1]) + '</td><td class="r">' + fmtNum(l[2]) + '</td></tr>').join("") +
+          (e.vatPct > 0 ? '<tr class="tot"><td colspan="2">Subtotal</td><td class="r">' + fmtNum(q.sub) + '</td></tr><tr><td colspan="2">VAT ' + e.vatPct + '%</td><td class="r">' + fmtNum(q.vat) + '</td></tr>' : '') +
+          '<tr class="tot"><td colspan="2">Total</td><td class="r">KES ' + fmtNum(q.total) + '</td></tr></tbody></table>' +
+          (e.quoteNotes ? '<h2>Notes</h2><p>' + escapeHtml(e.quoteNotes) + '</p>' : '') +
+          '<p class="small">Figures are estimates based on the loads listed with the customer. Final cable sizes and protection are confirmed before installation.</p>';
+        document.body.classList.add("quote-mode");
+        const done = () => { document.body.classList.remove("quote-mode"); window.removeEventListener("afterprint", done); };
+        window.addEventListener("afterprint", done);
+        window.print();
+      }
+
+      /* ---------- validation against reference tools ---------- */
+      // each load: [name, group, category, qty, watts, surge, hours, start hour, spread over 24 h]
+      const VAL_CASES = [
+        { n: "Small home", loads: [
+          ["LED lighting (10 W bulbs)", "Lighting & Security", "essential", 8, 10, 1, 5, 18, false],
+          ["Refrigerator (cycling)", "Kitchen & Refrigeration", "essential", 1, 150, 3, 8, 0, true],
+          ["LED television", "Living & Office", "non-essential", 1, 80, 1, 4, 18, false],
+          ["Phone chargers", "Living & Office", "essential", 4, 10, 1, 3, 18, false],
+          ["Wi-Fi router", "Living & Office", "essential", 1, 15, 1, 24, 0, false]] },
+        { n: "Shop with freezer", loads: [
+          ["LED lights", "Lighting & Security", "essential", 12, 10, 1, 10, 8, false],
+          ["Chest freezer (cycling)", "Kitchen & Refrigeration", "essential", 1, 200, 3.5, 10, 0, true],
+          ["Laptop", "Living & Office", "essential", 1, 65, 1, 6, 9, false],
+          ["Wi-Fi router", "Living & Office", "essential", 1, 15, 1, 24, 0, false],
+          ["Security lights", "Lighting & Security", "essential", 4, 30, 1, 12, 18, false]] },
+        { n: "Pump and workshop", loads: [
+          ["Borehole pump (1 HP)", "Water Pumps & Outdoor", "essential", 1, 750, 4, 3, 9, false],
+          ["Angle grinder", "Workshop & Commercial", "non-essential", 1, 900, 2.5, 1, 10, false],
+          ["LED floodlights", "Lighting & Security", "essential", 4, 30, 1, 10, 18, false],
+          ["Wi-Fi router", "Living & Office", "essential", 1, 15, 1, 24, 0, false]] }
+      ];
+      const VAL_ROWS = [
+        ["energy", "Daily energy (Wh/day)", (m) => m.totalDailyWh, 0],
+        ["design", "Design energy with margin (Wh/day)", (m) => m.adjustedDailyWh, 0],
+        ["array", "Required array (Wp)", (m) => m.requiredArrayWp, 0],
+        ["panels", "Panels to install", (m) => m.panelCount, 0],
+        ["battkwh", "Battery bank (kWh)", (m) => m.battBankKwh, 2],
+        ["battah", "Battery capacity (Ah)", (m) => m.totalBatteryAh, 0],
+        ["ctrl", "Charge controller (A, separate controller only)", (m) => (m.isHybrid ? 0 : m.controllerRating), 0],
+        ["inv", "Inverter (kW)", (m) => m.recInverterKw, 1]
+      ];
+      function valHtml() {
+        return '<h3 class="card-title" style="margin:22px 0 8px;">6. Validation against reference tools</h3>' +
+          '<div class="param-help">Load a test case, enter the same loads, voltage, sun hours and performance ratio in a reference tool (for example the Victron MPPT sizing calculator, or the PVGIS off-grid tool), then type its results in the Reference column. Loading a case saves your current design as a scenario first.</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;">' + VAL_CASES.map((c, i) => '<button type="button" class="btn btn-secondary" data-act="valCase" data-i="' + i + '">Load test case: ' + c.n + '</button>').join("") + '</div>' +
+          '<div style="margin-bottom:10px;"><label class="param-help" for="val_source">Reference tool and date used</label><input id="val_source" data-val="source" type="text" class="form-control" style="max-width:420px;" maxlength="80" placeholder="e.g. Victron MPPT calculator, 5 Dec"></div>' +
+          '<div class="table-wrapper"><table class="load-table" style="min-width:560px;"><thead><tr><th>Quantity</th><th class="num-col">This calculator</th><th class="num-col">Reference value</th><th class="num-col">Difference</th></tr></thead><tbody>' +
+          VAL_ROWS.map((r) => '<tr><td>' + r[1] + '</td><td class="num-col" id="val_ours_' + r[0] + '"></td><td class="num-col"><input type="number" step="any" class="table-input num-input" style="width:110px;" data-val="' + r[0] + '" aria-label="Reference ' + r[1] + '"></td><td class="num-col" id="val_diff_' + r[0] + '"></td></tr>').join("") + '</tbody></table></div>';
+      }
+      function renderVal(m) {
+        if (!$id("val_source")) return;
+        const ref = state.ext.valRef || {};
+        VAL_ROWS.forEach((r) => {
+          const ours = r[2](m), c = $id("val_ours_" + r[0]), d = $id("val_diff_" + r[0]); if (!c || !d) return;
+          c.textContent = fmtNum(ours, r[3]);
+          const rv = parseFloat(ref[r[0]]);
+          if (rv > 0) { const p = (ours - rv) / rv * 100; d.textContent = (p > 0 ? "+" : "") + p.toFixed(1) + "%"; d.className = "num-col " + (Math.abs(p) > 15 ? "val-bad" : "val-ok"); }
+          else { d.textContent = "—"; d.className = "num-col"; }
+        });
+        const src = $id("val_source"); if (src && document.activeElement !== src) src.value = ref.source || "";
+        document.querySelectorAll("input[data-val]").forEach((n) => { if (n.dataset.val !== "source" && document.activeElement !== n) n.value = ref[n.dataset.val] === undefined ? "" : ref[n.dataset.val]; });
+      }
+      function loadValCase(i) {
+        const c = VAL_CASES[i]; if (!c) return;
+        if (state.loads.length) scnSave("Before test case " + new Date().toISOString().slice(0, 10));
+        state.loads = c.loads.map((r) => ({ id: nextId++, name: r[0], group: r[1], category: r[2], qty: r[3], watts: r[4], surge: r[5], hours: r[6], start: r[7], cycle: r[8] }));
+        fullRender(); showToast("Test case loaded: " + c.n);
       }
 
       // Turns warnings into concrete fixes with numbers
@@ -2918,6 +3103,7 @@ const EXT_DEFAULTS = {
       syncControlsFromState();
       renderPresets();
       buildExt();
+      applySun();
       fullRender();
     })();
   </script>
