@@ -269,6 +269,11 @@
       font-size: 0.83rem; font-family: inherit; color: var(--navy-900); background: var(--white); cursor: pointer;
     }
     .table-select:focus { outline: none; border-color: var(--amber-500); }
+    .bat-tick { display:inline-flex; align-items:center; gap:4px; font-size:.72rem; color:var(--slate-600); margin-top:3px; cursor:pointer; }
+    .rt-table { width:100%; border-collapse:collapse; font-size:.78rem; margin-top:8px; }
+    .rt-table th, .rt-table td { border-bottom:1px solid var(--slate-200); padding:5px 6px; text-align:right; }
+    .rt-table th:first-child, .rt-table td:first-child { text-align:left; }
+    .rt-table tr.rt-off td { color:var(--slate-500); }
     .cat-toggle {
       display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px;
       font-size: 0.76rem; font-weight: 700; cursor: pointer; border: 1px solid transparent;
@@ -724,8 +729,9 @@
             <select id="selectScope" class="form-control">
               <option value="all">All loads (full daily energy)</option>
               <option value="essential">Essential loads only</option>
+              <option value="selected">Selected appliances only (tick "On battery" in the table)</option>
             </select>
-            <div class="param-help">Essential-only sizes the battery energy and discharge current for loads marked Essential. The inverter is still sized for all loads.</div>
+            <div class="param-help">Only the loads the battery carries are counted for battery energy and discharge current. Loads left off still run when the grid or sun is available, but are not stored for. The inverter is still sized for all loads.</div>
           </div>
 
           <div class="param-group">
@@ -746,7 +752,7 @@
               <label class="param-label" for="inputNightShare">Energy the Battery Must Supply (from hourly profile)</label>
               <span class="param-value-badge" id="labelNightShare">60%</span>
             </div>
-            <input type="range" id="inputNightShare" style="display:none" disabled /><div id="hourlyChart"></div>
+            <input type="range" id="inputNightShare" style="display:none" disabled /><div id="hourlyChart"></div><div id="runtimeBox"></div>
             <div class="param-help">Worked out from each appliance's start hour and hours/day (table below) and the sun window set in the Site section. Loads running in sun hours are carried by the panels.</div>
           </div>
 
@@ -1263,13 +1269,14 @@ const EXT_DEFAULTS = {
                 surge: Math.max(1, Number(l.surge) || 1),
                 start: l.start === undefined ? 18 : clamp(l.start, 0, 23, 18),
                 cycle: l.cycle === undefined ? CYCLING_RX.test(String(l.name || "")) : !!l.cycle,
+                onBattery: l.onBattery !== false,
                 hours: Math.min(24, Math.max(0, Number(l.hours) || 0))
               })),
               marginPct: clamp(parsed.marginPct, 0, 50, 20),
               autonomyDays: clamp(parsed.autonomyDays, 0.5, 3, 1),
               dodPct: dod,
               systemVoltage: [12, 24, 48].includes(Number(parsed.systemVoltage)) ? Number(parsed.systemVoltage) : 48,
-              backupScope: parsed.backupScope === "essential" ? "essential" : "all",
+              backupScope: ["essential", "selected"].includes(parsed.backupScope) ? parsed.backupScope : "all",
               dischargeC: DISCHARGE_C_OPTIONS.includes(Number(parsed.dischargeC)) ? Number(parsed.dischargeC) : (dod >= 70 ? 0.5 : 0.15),
               sunHours: clamp(parsed.sunHours, 1, 10, 5),
               performanceRatio: Math.round(clamp(parsed.performanceRatio, 50, 95, 75)),
@@ -1522,7 +1529,8 @@ const EXT_DEFAULTS = {
         let maxSurgeExtraW = 0;
 
         // The part of the load the battery actually carries (all loads, or essential loads only)
-        const essentialOnly = state.backupScope === "essential";
+        const essentialOnly = state.backupScope !== "all";
+        const inBattery = (l) => state.backupScope === "all" || (state.backupScope === "essential" ? l.category === "essential" : l.onBattery !== false);
         let backupRunningW = 0;
         let backupWh = 0;
         let maxBackupSurgeExtraW = 0;
@@ -1536,7 +1544,7 @@ const EXT_DEFAULTS = {
           else nonEssentialWh += c.dailyWh;
           if (c.surgeExtraW > maxSurgeExtraW) maxSurgeExtraW = c.surgeExtraW;
 
-          if (!essentialOnly || item.category === "essential") {
+          if (inBattery(item)) {
             backupRunningW += c.runningW;
             backupWh += c.dailyWh;
             if (c.surgeExtraW > maxBackupSurgeExtraW) maxBackupSurgeExtraW = c.surgeExtraW;
@@ -1591,7 +1599,7 @@ const EXT_DEFAULTS = {
         // Battery: energy requirement (loads carried x margin x days / usable fraction)
         const dodFraction = Math.min(DOD_MAX / 100, Math.max(DOD_MIN / 100, state.dodPct / 100));
         // Daytime loads run straight from the panels; the battery only supplies the non-sun hours (grid off)
-        const hp = hourlyProfile(state.loads.filter((l) => !essentialOnly || l.category === "essential"));
+        const hp = hourlyProfile(state.loads.filter(inBattery));
         const hpTotal = hp.reduce((a, b) => a + b, 0);
         const nightWh = hp.reduce((a, w, hr) => a + (sunHr(hr) ? 0 : w), 0);
         const nightFraction = hpTotal > 0 ? nightWh / hpTotal : 0;
@@ -1730,7 +1738,7 @@ const EXT_DEFAULTS = {
         }
 
         return {
-          hp, nightFraction, nightWh, chargeW,
+          hp, nightFraction, nightWh, chargeW, inBattery,
           isHybrid, hybridChecks,
           enrichedLoads,
           totalRunningW,
@@ -1824,6 +1832,7 @@ const EXT_DEFAULTS = {
               <td>
                 <input type="text" class="table-input" data-field="name" value="${escapeHtml(item.name)}" aria-label="Appliance name" />
                 <div class="cat-tag">${escapeHtml(groupLabel)}</div>
+                <label class="bat-tick" title="Tick if the battery must carry this appliance (used when 'Battery Backs Up' is set to Selected appliances only)"><input type="checkbox" data-field="onBattery" ${item.onBattery !== false ? "checked" : ""} /> On battery</label>
               </td>
               <td>
                 <button type="button" class="cat-toggle ${isEss ? "essential" : "non-essential"}" data-action="toggle-cat" title="Click to switch between Essential and Non-Essential">
@@ -1962,7 +1971,7 @@ const EXT_DEFAULTS = {
         el.kpiBattSpecTag.textContent = `${state.systemVoltage}V • ${state.dodPct}% DoD`;
         el.kpiBatteryKwh.textContent = `${fmtNum(m.totalBatteryKwh, 2)} kWh`;
         el.kpiBatteryAh.textContent = (m.currentLimited ? "Sized for discharge current. " : "") +
-          `≈ ${fmtNum(Math.ceil(m.totalBatteryAh))} Ah @ ${state.systemVoltage}V (${state.autonomyDays}d autonomy, ${fmtNum(m.nightFraction * 100)}% of ${state.backupScope === "essential" ? "essential" : "all"} loads)`;
+          `≈ ${fmtNum(Math.ceil(m.totalBatteryAh))} Ah @ ${state.systemVoltage}V (${state.autonomyDays}d autonomy, ${fmtNum(m.nightFraction * 100)}% of ${state.backupScope === "all" ? "all" : state.backupScope === "essential" ? "essential" : "selected"} loads)`;
 
         // Technician note
         if (m.totalDailyWh === 0 && m.totalRunningW === 0) {
@@ -1988,6 +1997,7 @@ const EXT_DEFAULTS = {
         renderCables(m);
         renderBreakdownChart(m);
         renderHourly(m);
+        renderRuntime(m); syncMirrors();
         renderExtOut(m);
         renderRecs(m);
       }
@@ -2226,6 +2236,7 @@ const EXT_DEFAULTS = {
           name: itemData.name,
           group: itemData.group || "Living & Office",
           category: itemData.category || "essential",
+          onBattery: itemData.onBattery !== false,
           qty: Math.max(1, Math.floor(Number(itemData.qty)) || 1),
           watts: Math.max(0, Number(itemData.watts) || 0),
           surge: Math.max(1, Number(itemData.surge) || 1),
@@ -2405,6 +2416,8 @@ const EXT_DEFAULTS = {
           load.name = e.target.value;
         } else if (field === "cycle") {
           load.cycle = e.target.checked;
+        } else if (field === "onBattery") {
+          load.onBattery = e.target.checked;
         } else {
           load[field] = parseFloat(e.target.value) || 0;
         }
@@ -2463,7 +2476,7 @@ const EXT_DEFAULTS = {
       });
 
       el.selectScope.addEventListener("change", (e) => {
-        state.backupScope = e.target.value === "essential" ? "essential" : "all";
+        state.backupScope = ["essential", "selected"].includes(e.target.value) ? e.target.value : "all";
         updateCalculationsUI();
       });
 
@@ -2507,6 +2520,19 @@ const EXT_DEFAULTS = {
       document.getElementById("inputPanelWatts").addEventListener("input", (e) => {
         state.panelWatts = clamp(e.target.value, 10, 1000, 550);
         updateCalculationsUI();
+      });
+      // Datasheet figures typed by hand (these boxes previously had no listener, so typed values were ignored)
+      [["inputVoc", "panelVoc", 10, 200, 49.5, 0], ["inputVmp", "panelVmp", 10, 200, 41.5, 0], ["inputIsc", "panelIsc", 1, 40, 14, 0],
+       ["inputCtrlVmax", "ctrlMaxVoc", 50, 1000, 150, 0], ["hybridMaxV", "hybridMaxV", 100, 1500, 500, 0], ["hybridMinV", "hybridMinV", 20, 500, 120, 0],
+       ["hybridMppts", "hybridMppts", 1, 6, 2, 1], ["hybridMppIn", "hybridMppIn", 5, 60, 16, 0], ["hybridMaxPvW", "hybridMaxPvW", 100, 100000, 6500, 0],
+       ["hybridBattA", "hybridBattA", 10, 1000, 100, 0]].forEach(([id, key, lo, hi, def, rnd]) => {
+        const n = document.getElementById(id); if (!n) return;
+        n.addEventListener("input", (e) => {
+          if (e.target.value === "") return;
+          const v = clamp(e.target.value, lo, hi, def);
+          state[key] = rnd ? Math.round(v) : v;
+          updateCalculationsUI();
+        });
       });
       document.getElementById("inputPR").addEventListener("input", (e) => {
         state.performanceRatio = Number(e.target.value);
@@ -2581,7 +2607,7 @@ const EXT_DEFAULTS = {
         rows.push(["Design Daily Energy Target (Wh/day)", Math.round(m.adjustedDailyWh)]);
         rows.push(["Recommended Inverter Size", `${m.recInverterKw} kW / ${m.recInverterKva} kVA`]);
         rows.push(["Backup Autonomy (Days)", state.autonomyDays]);
-        rows.push(["Battery Backs Up", state.backupScope === "essential" ? "Essential loads only" : "All loads"]);
+        rows.push(["Battery Backs Up", state.backupScope === "essential" ? "Essential loads only" : state.backupScope === "selected" ? "Selected appliances only" : "All loads"]);
         rows.push(["Backed-Up Running Load (W)", m.backupRunningW]);
         rows.push(["Battery Max Discharge (C)", state.dischargeC]);
         rows.push(["Battery Continuous DC Current (A)", Math.round(m.invDcAmps)]);
@@ -2739,6 +2765,33 @@ const EXT_DEFAULTS = {
         const lb = $id("labelNightShare"); if (lb) lb.textContent = `${fmtNum(m.nightFraction * 100)}% (from profile)`;
       }
 
+      function syncMirrors() {
+        document.querySelectorAll("[data-mirror]").forEach((n) => {
+          const o = $id(n.dataset.mirror); if (!o || document.activeElement === n) return;
+          if (n.value !== o.value) n.value = o.value;
+        });
+      }
+      function renderRuntime(m) {
+        const box = $id("runtimeBox"); if (!box) return;
+        const usableWh = m.battBankKwh * 1000 * Math.min(0.95, Math.max(0.3, state.dodPct / 100));
+        const acWh = usableWh * INVERTER_EFFICIENCY;         // energy that reaches the appliances
+        const sel = m.enrichedLoads.filter((l) => m.inBattery(l));
+        const selW = sel.reduce((a, l) => a + l.rowRunningW, 0);
+        const selNight = sel.reduce((a, l) => a + hourlyProfile([l]).reduce((s, w, hr) => s + (sunHr(hr) ? 0 : w), 0), 0);
+        const rows = m.enrichedLoads.map((l) => {
+          const on = m.inBattery(l);
+          const nightWh = on ? hourlyProfile([l]).reduce((s, w, hr) => s + (sunHr(hr) ? 0 : w), 0) : 0;
+          const alone = l.rowRunningW > 0 ? acWh / l.rowRunningW : 0;
+          const avgW = l.cycle && l.hours ? l.rowRunningW * l.hours / 24 : l.rowRunningW;
+          const aloneAvg = l.cycle && avgW > 0 ? acWh / avgW : alone;
+          return `<tr class="${on ? "" : "rt-off"}"><td>${escapeHtml(l.name)}${on ? "" : " (not on battery)"}</td><td>${fmtNum(l.rowRunningW)}</td><td>${on ? fmtNum(nightWh) : "–"}</td><td>${on && selNight > 0 ? fmtNum(nightWh / selNight * 100) + "%" : "–"}</td><td>${l.rowRunningW > 0 ? (l.cycle ? "~" + fmtNum(aloneAvg, 0) : fmtNum(alone, 1)) + " h" : "–"}</td></tr>`;
+        }).join("");
+        const together = selW > 0 ? acWh / selW : 0;
+        box.innerHTML = `<div class="param-label" style="margin-top:12px">Battery runtime per appliance</div>
+          <table class="rt-table"><thead><tr><th>Appliance</th><th>Load (W)</th><th>Night Wh/day</th><th>Share of battery</th><th>Max run alone</th></tr></thead><tbody>${rows}</tbody></table>
+          <div class="param-help">Installed bank <strong>${fmtNum(m.battBankKwh, 2)} kWh</strong>, usable <strong>${fmtNum(usableWh / 1000, 2)} kWh</strong> (${fmtNum(state.dodPct)}% DoD), <strong>${fmtNum(acWh / 1000, 2)} kWh</strong> after inverter losses. <em>Max run alone</em> = how long a full bank would run that appliance by itself (cycling loads use their average draw). With <strong>all battery loads together</strong> (${fmtNum(selW)} W) a full bank lasts about <strong>${fmtNum(together, 1)} h</strong>. Untick appliances you do not want the battery to carry to shrink the bank and the quote.</div>`;
+      }
+
       function quoteCalc(m) {
         const e = state.ext, p = Object.assign({}, EXT_DEFAULTS.prices, e.prices), L = [];
         const add = (n, q, a) => { if (a > 0) L.push([n, q, Math.round(a)]); };
@@ -2860,6 +2913,8 @@ const EXT_DEFAULTS = {
         const S = (k, l, opts) => `<div><label class="param-help" for="x_${k}">${l}</label><select id="x_${k}" data-ext="${k}" class="form-control">${opts.map((o) => `<option value="${o[0]}">${o[1]}</option>`).join("")}</select></div>`;
         const C = (k, l) => `<label style="display:flex;gap:8px;align-items:center;font-weight:600;"><input type="checkbox" data-ext="${k}"> ${l}</label>`;
         const P = (k, l) => `<div><label class="param-help">${l}</label><input type="number" min="0" data-price="${k}" class="form-control"></div>`;
+        const M = (id, l, step) => `<div><label class="param-help" for="m_${id}">${l}</label><input id="m_${id}" data-mirror="${id}" type="number" step="${step}" class="form-control"></div>`;
+        const MS = (id, l) => `<div><label class="param-help" for="m_${id}">${l}</label><select id="m_${id}" data-mirror="${id}" class="form-control">${($id(id) || { innerHTML: "" }).innerHTML}</select></div>`;
         const PS = (kind, l) => `<div><label class="param-help">${l}</label><select class="form-control" data-act="preset-${kind}"></select></div>`;
         const grid = (inner) => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;">${inner}</div>`;
         sec.innerHTML = `
@@ -2881,6 +2936,14 @@ const EXT_DEFAULTS = {
               <button type="button" class="btn btn-secondary" style="padding:6px 10px;min-height:32px;font-size:.78rem;" data-act="savePreset-hybrid">Save current hybrid inverter as preset</button>
               <button type="button" class="btn btn-secondary" style="padding:6px 10px;min-height:32px;font-size:.78rem;" data-act="savePreset-batt">Save current battery as preset</button></div>
             <div id="myPresets" class="param-help" style="margin-bottom:12px;"></div>
+            <div class="param-help" style="margin-bottom:8px;"><strong>Type your own figures.</strong> The presets are only starting points. Overwrite any value below with the numbers from your datasheet; they change the calculation straight away. Then use a Save button above to keep them as your own preset.</div>
+            <div class="param-label" style="margin:6px 0;">Solar panel (datasheet)</div>
+            ${grid(M("inputPanelWatts", "Rated power (W)", "0.1") + M("inputVoc", "Voc (V)", "0.1") + M("inputVmp", "Vmp (V)", "0.1") + M("inputIsc", "Isc (A)", "0.1"))}
+            <div class="param-label" style="margin:6px 0;">Hybrid inverter / controller (datasheet)</div>
+            ${grid(M("inputCtrlVmax", "Separate controller: max PV voltage (V)", "1") + M("hybridMaxV", "Hybrid: max PV input voltage (V)", "1") + M("hybridMinV", "Hybrid: MPPT minimum voltage (V)", "1") + M("hybridMppts", "Hybrid: number of MPPT inputs", "1") + M("hybridMppIn", "Hybrid: current per MPPT input (A)", "0.1") + M("hybridMaxPvW", "Hybrid: max PV power (W)", "10") + M("hybridBattA", "Hybrid: max battery current (A)", "1"))}
+            <div class="param-label" style="margin:6px 0;">Battery unit (datasheet)</div>
+            ${grid(MS("inputBattUnitV", "Unit voltage (V)") + M("inputBattUnitAh", "Unit capacity (Ah)", "1"))}
+            <div class="param-label" style="margin:6px 0;">Temperature coefficients and site temperatures</div>
             ${grid(F("tcVoc", "Voc temp. coeff. (%/°C)", 'step="0.01"') + F("tcVmp", "Vmp temp. coeff. (%/°C)", 'step="0.01"') + F("minTempC", "Coldest panel temp. (°C): use lower for highlands", 'step="1"') + F("cellTempC", "Hot cell temp. (°C)", 'step="1"'))}
 
             <h3 class="card-title" style="margin-bottom:8px;">3. Grid / generator charging &amp; bad-weather simulation</h3>
@@ -2922,6 +2985,11 @@ const EXT_DEFAULTS = {
           if (t.dataset.val) { state.ext.valRef = Object.assign({}, state.ext.valRef, { [t.dataset.val]: t.value }); updateCalculationsUI(); return; }
           if (t.dataset.price) { state.ext.prices = Object.assign({}, EXT_DEFAULTS.prices, state.ext.prices, { [t.dataset.price]: Math.max(0, parseFloat(t.value) || 0) }); updateCalculationsUI(); return; }
           if (t.dataset.act && t.dataset.act.startsWith("preset-")) { if (ev.type === "change" && t.value !== "") { applyPreset(t.dataset.act.slice(7), Number(t.value)); t.value = ""; } return; }
+          if (t.dataset.mirror) {
+            const o = $id(t.dataset.mirror); if (!o || t.value === "") return;
+            o.value = t.value; o.dispatchEvent(new Event("input", { bubbles: true })); o.dispatchEvent(new Event("change", { bubbles: true }));
+            return;
+          }
           const k = t.dataset.ext; if (!k) return;
           const v = t.type === "checkbox" ? t.checked : (STR_KEYS.includes(k) ? t.value : parseFloat(t.value));
           if (typeof v === "number" && !Number.isFinite(v)) return;
