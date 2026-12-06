@@ -365,11 +365,19 @@
       .kpi-grid { grid-template-columns: repeat(4, 1fr); }
       .table-input, .table-select { border: none; padding: 0; background: transparent; appearance: none; }
       .split-grid { grid-template-columns: 1fr 1fr; }
+      html, body { background: #fff !important; }
       body.quote-mode .app-container > *:not(#quoteSheet) { display: none !important; }
       body.quote-mode #quoteSheet { display: block !important; }
     }
     .cycle-lbl { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 0.7rem; color: var(--slate-500); margin-top: 3px; white-space: nowrap; }
-    .quote-sheet { display: none; font-size: 10.5pt; color: #0f172a; }
+    .quote-sheet { display: none; font-size: 10.5pt; color: #0f172a; padding: 0 16mm; }
+    .quote-sheet table.qpage { margin: 0; }
+    .quote-sheet .qpage > thead > tr > td, .quote-sheet .qpage > tbody > tr > td, .quote-sheet .qpage > tfoot > tr > td { border: 0; padding: 0; }
+    .quote-sheet .qsp-top { height: 12mm; }
+    .quote-sheet .qsp-bot { height: 24mm; }
+    .quote-sheet .qlogo { display: block; height: 30mm; width: auto; margin: 0 auto 8px; }
+    .quote-sheet h1 { text-align: center; }
+    .quote-sheet .qfoot { position: fixed; left: 16mm; right: 16mm; bottom: 9mm; text-align: center; font-size: 10.5pt; font-weight: 700; letter-spacing: 0.05em; color: #0f172a; border-top: 1px solid #cbd5e1; padding-top: 5px; }
     .quote-sheet h1 { margin: 0 0 2px; font-size: 18pt; }
     .quote-sheet h2 { margin: 16px 0 6px; font-size: 12pt; }
     .quote-sheet table { width: 100%; border-collapse: collapse; margin-top: 6px; }
@@ -1183,7 +1191,7 @@ const EXT_DEFAULTS = {
   sunStart: 8, sunEnd: 17, town: "Homa Bay / Rangwe", month: "worst", lat: -0.63, lon: 34.58, tiltDeg: 15, pvgisMonthly: null,
   tcVoc: -0.27, tcVmp: -0.35, minTempC: 5, cellTempC: 65,
   chargeOn: false, chargeC: 0.2, badDays: 2, cloudFactor: 30, genOn: false, genOnPct: 30, genOffPct: 80,
-  customer: "", siteName: "", quoteRef: "", issuer: "Tencent Innovations", quoteNotes: "", markupPct: 0, gridOn: false, outageStart: 18, outageHours: 6, valRef: {}, tariff: 28, genCost: 70, basis: "grid", vatPct: 16,
+  customer: "", custPhone: "", custEmail: "", custAddress: "", siteName: "", quoteRef: "", issuer: "Tencent Innovations", quoteNotes: "", markupPct: 0, gridOn: false, outageStart: 18, outageHours: 6, valRef: {}, tariff: 28, genCost: 70, basis: "grid", vatPct: 16,
   prices: { panelW: 35, invKw: 24000, ctrlA: 350, liKwh: 40000, leadKwh: 15000, cuMm2m: 40, prot: 3500, bosW: 8, labourPct: 10 }
 };
 
@@ -2634,7 +2642,7 @@ const EXT_DEFAULTS = {
          EXTENSIONS: hourly profile, monthly sun, equipment, simulation, grid/generator, quote, scenarios
          ====================================================================== */
       const $id = (i) => document.getElementById(i);
-      const STR_KEYS = ["town", "month", "basis", "customer", "siteName", "quoteRef", "issuer", "quoteNotes"];
+      const STR_KEYS = ["town", "month", "basis", "customer", "custPhone", "custEmail", "custAddress", "siteName", "quoteRef", "issuer", "quoteNotes"];
       const SCN_KEY = "solar_scenarios_v1";
       const STD_GEN_KVA = [3, 5, 7.5, 10, 15, 20, 30, 40, 60, 80, 100];
 
@@ -2737,7 +2745,7 @@ const EXT_DEFAULTS = {
         add("Solar panels", `${m.panelCount} × ${fmtNum(state.panelWatts)} W`, m.installedArrayWp * p.panelW);
         add(`Inverter (${m.isHybrid ? "hybrid, built-in MPPT" : "pure sine wave"})`, `${fmtNum(m.recInverterKw, 1)} kW`, m.recInverterKw * p.invKw);
         if (!m.isHybrid) add("MPPT charge controller(s)", `${m.controllerCount} × ${m.controllerRating} A`, m.controllerCount * m.controllerRating * p.ctrlA);
-        add(`Battery bank (${m.battIsLead ? "lead-acid" : "lithium"})`, `${fmtNum(m.battBankKwh, 2)} kWh, ${m.battUnits} units`, m.battBankKwh * (m.battIsLead ? p.leadKwh : p.liKwh));
+        add(`Battery bank (${m.battIsLead ? "lead-acid" : "lithium"})`, `${fmtNum(m.battBankKwh, 2)} kWh, ${m.battUnits} unit${m.battUnits === 1 ? "" : "s"}`, m.battBankKwh * (m.battIsLead ? p.leadKwh : p.liKwh));
         const cu = m.cableRuns.reduce((a, r) => a + r.res.size * r.lengthM * ((r.key === "inv" || r.key === "grid") && m.acPhases === 3 ? 4 : 2) * p.cuMm2m, 0);
         add("Copper cables", `${m.cableRuns.length} runs`, cu);
         add("Breakers, fuses, SPDs, ATS", `${m.protections.length} items`, m.protections.length * p.prot);
@@ -2886,6 +2894,7 @@ const EXT_DEFAULTS = {
             <h3 class="card-title" style="margin-bottom:8px;">4. Customer quote (KES)</h3>
             ${grid(F("customer", "Customer", 'maxlength="80"', "text") + F("siteName", "Site / location", 'maxlength="80"', "text") + F("tariff", "Grid tariff (KES/kWh)", 'min="0" step="0.5"') +
               F("genCost", "Generator cost (KES/kWh)", 'min="0" step="1"') + S("basis", "Payback against", [["grid", "Grid tariff"], ["gen", "Generator fuel"]]) + F("vatPct", "VAT (%)", 'min="0" max="30" step="1"') +
+              F("custPhone", "Customer phone", 'maxlength="40"', "text") + F("custEmail", "Customer email", 'maxlength="80"', "text") + F("custAddress", "Customer address / PO Box", 'maxlength="120"', "text") +
               F("markupPct", "Markup / margin (%)", 'min="0" max="200" step="1"') + F("quoteRef", "Quote reference", 'maxlength="40"', "text") + F("issuer", "Quote issued by", 'maxlength="80"', "text") + F("quoteNotes", "Notes printed on the quote", 'maxlength="400"', "text"))}
             <details class="no-print" style="margin-bottom:12px;"><summary style="cursor:pointer;font-weight:700;">Unit prices (placeholders: set your own)</summary><div style="margin-top:10px;">
             ${grid(P("panelW", "Panels KES/W") + P("invKw", "Inverter KES/kW") + P("ctrlA", "MPPT KES per A") + P("liKwh", "Lithium KES/kWh") + P("leadKwh", "Lead-acid KES/kWh") + P("cuMm2m", "Copper KES per mm²·m") + P("prot", "Protection KES/item") + P("bosW", "Mounting KES/W") + P("labourPct", "Labour %"))}</div></details>
@@ -2901,6 +2910,7 @@ const EXT_DEFAULTS = {
         const qs = document.createElement("div"); qs.id = "quoteSheet"; qs.className = "quote-sheet";
         document.querySelector(".app-container").appendChild(qs);
         refreshPresetSelects(); renderUserPresets();
+        const pre = new Image(); pre.src = logoSrc();
         const pvc = $id("pvConnBox");
         if (pvc) { const rb = document.createElement("div"); rb.className = "tech-note-box"; rb.id = "recBox"; rb.style.display = "none"; pvc.insertAdjacentElement("afterend", rb); }
         sec.querySelectorAll("[data-ext]").forEach((n) => {
@@ -2990,20 +3000,33 @@ const EXT_DEFAULTS = {
         if (!m.isHybrid) sys.push(["Charge controller", m.controllerCount + " × " + m.controllerRating + " A MPPT"]);
         sys.push(["Daily load served", fmtNum(m.totalDailyWh / 1000, 2) + " kWh/day"]);
         sys.push(["Estimated solar yield", fmtNum(m.dailyYieldWh / 1000, 2) + " kWh/day (" + state.sunHours + " peak sun hours, " + state.performanceRatio + "% performance ratio)"]);
-        sheet.innerHTML = '<h1>Solar System Quotation</h1><div class="small">' + escapeHtml(e.issuer || "") + '</div>' +
-          '<div class="meta"><div><strong>Customer:</strong> ' + escapeHtml(e.customer || "") + '<br><strong>Site:</strong> ' + escapeHtml(e.siteName || "") + '</div><div style="text-align:right"><strong>Quote ref:</strong> ' + escapeHtml(e.quoteRef || "") + '<br><strong>Date:</strong> ' + date + '</div></div>' +
+        const body = '<img class="qlogo" src="' + logoSrc() + '" alt="Tencent Innovations">' +
+          '<h1>Solar System Quotation</h1>' +
+          '<div class="meta"><div><strong>Customer:</strong> ' + escapeHtml(e.customer || "") + (e.custPhone ? '<br><strong>Phone:</strong> ' + escapeHtml(e.custPhone) : '') + (e.custEmail ? '<br><strong>Email:</strong> ' + escapeHtml(e.custEmail) : '') + (e.custAddress ? '<br><strong>Address:</strong> ' + escapeHtml(e.custAddress) : '') + '<br><strong>Site:</strong> ' + escapeHtml(e.siteName || "") + '</div><div style="text-align:right"><strong>Quote ref:</strong> ' + escapeHtml(e.quoteRef || "") + '<br><strong>Date:</strong> ' + date + '</div></div>' +
           '<h2>Proposed system</h2><table><tbody>' + sys.map((r) => '<tr><td style="width:30%"><strong>' + escapeHtml(r[0]) + '</strong></td><td>' + escapeHtml(r[1]) + '</td></tr>').join("") + '</tbody></table>' +
           '<h2>Items and prices (KES)</h2><table><thead><tr><th>Item</th><th>Quantity</th><th class="r">Amount (KES)</th></tr></thead><tbody>' +
           q.L.map((l) => '<tr><td>' + escapeHtml(l[0]) + '</td><td>' + escapeHtml(l[1]) + '</td><td class="r">' + fmtNum(l[2]) + '</td></tr>').join("") +
           (e.vatPct > 0 ? '<tr class="tot"><td colspan="2">Subtotal</td><td class="r">' + fmtNum(q.sub) + '</td></tr><tr><td colspan="2">VAT ' + e.vatPct + '%</td><td class="r">' + fmtNum(q.vat) + '</td></tr>' : '') +
           '<tr class="tot"><td colspan="2">Total</td><td class="r">KES ' + fmtNum(q.total) + '</td></tr></tbody></table>' +
-          (e.quoteNotes ? '<h2>Notes</h2><p>' + escapeHtml(e.quoteNotes) + '</p>' : '') +
-          '<p class="small">Figures are estimates based on the loads listed with the customer. Final cable sizes and protection are confirmed before installation.</p>';
+          (e.quoteNotes ? '<h2>Notes</h2><p>' + escapeHtml(e.quoteNotes) + '</p>' : '');
+        // the spacer rows repeat on every printed page, so each page keeps its top and bottom margin
+        sheet.innerHTML = '<table class="qpage"><thead><tr><td><div class="qsp-top"></div></td></tr></thead><tbody><tr><td>' + body + '</td></tr></tbody><tfoot><tr><td><div class="qsp-bot"></div></td></tr></tfoot></table>' +
+          '<div class="qfoot">' + escapeHtml(e.issuer || "Tencent Innovations") + '</div>';
+        // page margin 0 removes the browser's own header and footer (page address, date, page count)
+        const pg = document.createElement("style"); pg.id = "quotePageStyle"; pg.textContent = "@page { size: A4; margin: 0; }";
+        document.head.appendChild(pg);
         document.body.classList.add("quote-mode");
-        const done = () => { document.body.classList.remove("quote-mode"); window.removeEventListener("afterprint", done); };
+        const done = () => { document.body.classList.remove("quote-mode"); const s = $id("quotePageStyle"); if (s) s.remove(); window.removeEventListener("afterprint", done); };
         window.addEventListener("afterprint", done);
-        window.print();
+        const img = sheet.querySelector("img.qlogo");
+        let fired = false;
+        const go = () => { if (fired) return; fired = true; window.print(); };
+        if (img) {
+          img.onload = go; img.onerror = () => { img.remove(); go(); };
+          if (img.complete && img.naturalWidth > 0) go(); else setTimeout(go, 2500);
+        } else go();
       }
+      function logoSrc() { return location.pathname.replace(/\/app\/?$/, "") + "/logo.png"; }
 
       /* ---------- validation against reference tools ---------- */
       // each load: [name, group, category, qty, watts, surge, hours, start hour, spread over 24 h]
